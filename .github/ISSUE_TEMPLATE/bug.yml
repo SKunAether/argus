@@ -1,0 +1,95 @@
+# .github/ISSUE_TEMPLATE/bug.yml
+name: Bug Report
+description: 报告一个 bug（非安全漏洞）
+title: "[BUG] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ⚠️ **安全漏洞不要用这个模板**。请走 [SECURITY.md](../SECURITY.md) 的私下报告流程。
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 受影响模块
+      description: 从 AGENTS.md §4 的目录列表选
+      options:
+        - app（API 层）
+        - orchestrator（编排器）
+        - llm_engine（LLM 引擎）
+        - sandbox（沙箱）
+        - verdict（裁决器）
+        - reporter（报告器）
+        - shared（共享类型）
+        - frontend（前端）
+        - ci（CI / 构建）
+        - docs（文档）
+        - 不确定
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: "`git describe --tags` 或 release 页面版本"
+      placeholder: "v0.1.0 或 commit hash"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 实际行为。附日志 / 截图 / 报错堆栈。
+      placeholder: |
+        实际行为：...
+        期望行为：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 最小可复现步骤
+      placeholder: |
+        1. `make dev`
+        2. `argus submit --target ... --hint ...`
+        3. 观察到 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境
+      placeholder: |
+        OS: Ubuntu 22.04
+        Docker: 24.0.7
+        Python: 3.12.1
+        部署方式: docker compose
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志
+      description: 去掉 API Key、token、未脱敏的 ExecutionEvidence
+      render: shell
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索现有 issue，没有重复
+          required: true
+        - label: 我确认这不是安全漏洞（安全漏洞走 SECURITY.md）
+          required: true
+        - label: 我已在最新 `main` 上复现
+          required: true
