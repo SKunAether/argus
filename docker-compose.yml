@@ -1,0 +1,265 @@
+# ============================================================
+# Argus · 智御 — 开发环境 Docker Compose
+#
+# 用途：本地开发、CI 集成测试。
+# 生产部署：K8s 或托管服务；不要直接用此文件（缺 TLS、认证、secrets 管理）。
+#
+# 安全要点：
+#   1. API 容器不挂 docker.sock —— API 不执行代码，不应有 Docker 权限
+#   2. Worker 挂 docker.sock —— 沙箱需要创建容器；这等于宿主机 root 权限，
+#      v0.1 权衡：仅开发环境。生产应使用 docker-socket-proxy（ADR 待补）
+#   3. Postgres / Redis 仅绑 127.0.0.1，不暴露公网
+#   4. 所有服务 cap_drop: [ALL]，除非明确需要
+# ============================================================
+
+name: argus
+
+# ---------- 通用环境变量（锚点，所有服务继承） ----------
+x-common-env: &common-env
+  ARGUS_ENV: ${ARGUS_ENV:-development}
+  ARGUS_LOG_LEVEL: ${ARGUS_LOG_LEVEL:-INFO}
+  ARGUS_LOG_FORMAT: ${ARGUS_LOG_FORMAT:-json}
+  ARGUS_SECRET_KEY: ${ARGUS_SECRET_KEY:-dev-only-change-me}
+
+  ARGUS_DB_HOST: postgres
+  ARGUS_DB_PORT: 5432
+  ARGUS_DB_NAME: ${ARGUS_DB_NAME:-argus}
+  ARGUS_DB_USER: ${ARGUS_DB_USER:-argus}
+  ARGUS_DB_PASSWORD: ${ARGUS_DB_PASSWORD:-argus}
+  ARGUS_DB_POOL_SIZE: ${ARGUS_DB_POOL_SIZE:-10}
+  ARGUS_DB_ECHO: ${ARGUS_DB_ECHO:-false}
+
+  ARGUS_REDIS_URL: redis://redis:6379/0
+  ARGUS_REDIS_SSE_CHANNEL: ${ARGUS_REDIS_SSE_CHANNEL:-argus:sse}
+
+  ARGUS_CELERY_BROKER_URL: redis://redis:6379/1
+  ARGUS_CELERY_RESULT_BACKEND: redis://redis:6379/2
+  ARGUS_CELERY_WORKER_CONCURRENCY: ${ARGUS_CELERY_WORKER_CONCURRENCY:-4}
+  ARGUS_CELERY_ACKS_LATE: "true"
+  ARGUS_CELERY_TASK_REJECT_ON_WORKER_LOST: "true"
+
+  ARGUS_LLM_ACTIVE_PROVIDER: ${ARGUS_LLM_ACTIVE_PROVIDER:-openai}
+  ARGUS_LLM_OPENAI_API_KEY: ${ARGUS_LLM_OPENAI_API_KEY:-}
+  ARGUS_LLM_OPENAI_BASE_URL: ${ARGUS_LLM_OPENAI_BASE_URL:-https://api.openai.com/v1}
+  ARGUS_LLM_OPENAI_DEFAULT_MODEL: ${ARGUS_LLM_OPENAI_DEFAULT_MODEL:-gpt-4o}
+  ARGUS_LLM_ANTHROPIC_API_KEY: ${ARGUS_LLM_ANTHROPIC_API_KEY:-}
+  ARGUS_LLM_ANTHROPIC_BASE_URL: ${ARGUS_LLM_ANTHROPIC_BASE_URL:-https://api.anthropic.com}
+  ARGUS_LLM_ANTHROPIC_DEFAULT_MODEL: ${ARGUS_LLM_ANTHROPIC_DEFAULT_MODEL:-claude-3-5-sonnet-latest}
+  ARGUS_LLM_OLLAMA_BASE_URL: ${ARGUS_LLM_OLLAMA_BASE_URL:-http://ollama:11434}
+  ARGUS_LLM_OLLAMA_DEFAULT_MODEL: ${ARGUS_LLM_OLLAMA_DEFAULT_MODEL:-qwen2.5-coder:14b}
+  ARGUS_LLM_TIMEOUT_SECONDS: ${ARGUS_LLM_TIMEOUT_SECONDS:-120}
+
+  ARGUS_SANDBOX_BACKEND: ${ARGUS_SANDBOX_BACKEND:-docker}
+  ARGUS_SANDBOX_IMAGE: ${ARGUS_SANDBOX_IMAGE:-argus-sandbox:latest}
+  ARGUS_SANDBOX_DEFAULT_TIMEOUT_SECONDS: ${ARGUS_SANDBOX_DEFAULT_TIMEOUT_SECONDS:-60}
+  ARGUS_SANDBOX_DEFAULT_MEM_LIMIT: ${ARGUS_SANDBOX_DEFAULT_MEM_LIMIT:-256m}
+  ARGUS_SANDBOX_DEFAULT_PIDS_LIMIT: ${ARGUS_SANDBOX_DEFAULT_PIDS_LIMIT:-64}
+  ARGUS_SANDBOX_EVIDENCE_PATH: /data/evidence
+
+  ARGUS_PIPELINE_MAX_ITERATIONS: ${ARGUS_PIPELINE_MAX_ITERATIONS:-5}
+  ARGUS_PIPELINE_MAX_CANDIDATES_PER_ITER: ${ARGUS_PIPELINE_MAX_CANDIDATES_PER_ITER:-3}
+
+  ARGUS_VERDICT_CONFIG_PATH: /app/backend/worker/verdict/config.yaml
+  ARGUS_VERDICT_RULESET_VERSION: ${ARGUS_VERDICT_RULESET_VERSION:-1.0.0}
+  ARGUS_REPORTER_DEFAULT_FORMAT: ${ARGUS_REPORTER_DEFAULT_FORMAT:-markdown}
+
+  ARGUS_OTEL_ENABLED: ${ARGUS_OTEL_ENABLED:-false}
+  ARGUS_OTEL_EXPORTER_OTLP_ENDPOINT: ${ARGUS_OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
+  ARGUS_OTEL_SERVICE_NAME: argus
+  ARGUS_METRICS_ENABLED: ${ARGUS_METRICS_ENABLED:-true}
+  ARGUS_METRICS_PORT: 9090
+
+  ARGUS_EVIDENCE_SIGNING_KEY: ${ARGUS_EVIDENCE_SIGNING_KEY:-dev-only-change-me}
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHONUNBUFFERED: "1"
+
+services:
+  # ============================================================
+  # 基础设施
+  # ============================================================
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${ARGUS_DB_NAME:-argus}
+      POSTGRES_USER: ${ARGUS_DB_USER:-argus}
+      POSTGRES_PASSWORD: ${ARGUS_DB_PASSWORD:-argus}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ARGUS_DB_USER:-argus} -d ${ARGUS_DB_NAME:-argus}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --save
+      - "60"
+      - "1"
+    volumes:
+      - redisdata:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ============================================================
+  # 应用层
+  # ============================================================
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: development
+    command:
+      - uvicorn
+      - backend.app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+    environment: *common-env
+    volumes:
+      # 源码热更新
+      - ./backend:/app/backend
+      # 证据存储（与 worker 共享）
+      - evidence:/data/evidence
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    # ⚠️ 注意：API 不挂 docker.sock。API 层只做参数校验、入队、查询，
+    # 不应有执行代码的能力。如果发现 API 需要 docker.sock，说明架构违规。
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: development
+    command:
+      - celery
+      - -A
+      - backend.worker.celery_app
+      - worker
+      - --loglevel=INFO
+      - --concurrency=${ARGUS_CELERY_WORKER_CONCURRENCY:-4}
+      - -Q
+      - orchestrator,llm_engine,sandbox
+      - --max-tasks-per-child=100
+    environment: *common-env
+    volumes:
+      - ./backend:/app/backend
+      - evidence:/data/evidence
+      # ⚠️ 安全权衡：沙箱执行必须通过 Docker daemon 创建容器，
+      # 因此 worker 必须挂载 docker.sock。这等于 worker 拥有宿主机 root 权限。
+      # v0.1：仅开发环境接受此权衡。
+      # 生产：使用 docker-socket-proxy（只暴露必要 API），或改用 gVisor + 独立守护进程。
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A backend.worker.celery_app inspect ping -d celery@$$HOSTNAME || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    stop_grace_period: 120s
+    # 长任务处理：stop_grace_period 给 orchestrator 收尾时间，
+    # 配合 acks_late + task_reject_on_worker_lost 避免任务丢失。
+
+  # ============================================================
+  # 可选服务（通过 profiles 控制）
+  # ============================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: development
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "5173:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    profiles: ["frontend"]
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollamadata:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    profiles: ["ollama"]
+    # 本地 LLM：无外网时替代 OpenAI / Anthropic
+
+# ============================================================
+# 数据卷
+# ============================================================
+volumes:
+  pgdata:
+    name: argus_pgdata
+  redisdata:
+    name: argus_redisdata
+  evidence:
+    name: argus_evidence
+  ollamadata:
+    name: argus_ollamadata
+
+# ============================================================
+# 网络
+# ============================================================
+networks:
+  default:
+    name: argus_network
+    driver: bridge
+    # 沙箱容器由 worker 通过 Docker SDK 创建，默认 network=none（ADR-0002）。
+    # 需要网络的 PoC 才显式加入 argus_network，由 runtime_spec 控制。
