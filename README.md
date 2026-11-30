@@ -3,7 +3,7 @@
 > **Hundred eyes. One verdict.**
 > LLM 生成候选 PoC，一次性沙箱裁决真相。AI 说了不算，证据说了算。
 
-[![CI](https://github.com/<owner>/argus/actions/workflows/ci.yml/badge.svg)](https://github.com/<owner>/argus/actions/workflows/ci.yml)
+[![CI](https://github.com/SKunAether/argus/actions/workflows/ci.yml/badge.svg)](https://github.com/SKunAether/argus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/sandbox-Docker-2496ED?logo=docker)](https://www.docker.com/)
@@ -11,7 +11,7 @@
 
 ---
 
-**Argus（智御）** 是一个 **AI 驱动的 SRC 自动化挖掘与验证平台**。它把"LLM 生成假设"和"漏洞是否成立"在架构上彻底分开：
+**Argus（智御）** 是一个 **AI 驱动的 SRC 自动化挖掘与验证平台**。它把“LLM 生成假设”和“漏洞是否成立”在架构上彻底分开：
 
 - **LLM 只负责生成候选 PoC**，它说的话不构成结论；
 - **一次性 Docker 沙箱负责真实执行**，收集退出码、回显、文件产物、HTTP 证据；
@@ -20,19 +20,19 @@
 
 面向需要**可复现证据链**、**可审计裁决**、**可插拔 LLM 与沙箱后端**的授权安全测试团队。
 
-> ⚠️ **状态说明**：当前为 `v0.1-dev`，架构契约已定稿，核心模块按 [ARCHITECTURE.md](ARCHITECTURE.md) 逐步落地。Quick Start 中的命令在 v0.1 发布时全部可用。
+> ⚠️ **状态说明**：当前为 `v0.1-dev`，架构契约已定稿，核心模块按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 逐步落地。Quick Start 中的命令在 v0.1 发布时全部可用。
 
 ---
 
 ## 设计哲学
 
-五条原则决定这个仓库里**允许**出现什么代码、**不允许**出现什么代码。每条都在 [ARCHITECTURE.md](ARCHITECTURE.md) 中有执行细则，CI 会对部分条目做静态检查。
+五条原则决定这个仓库里**允许**出现什么代码、**不允许**出现什么代码。每条都在 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 中有执行细则，CI 会对部分条目做静态检查。
 
 | # | 原则 | 含义 | 反模式（PR 会被拒） |
 |---|---|---|---|
 | P1 | **Evidence over Claims** | 裁决只消费 `ExecutionEvidence`，不消费 LLM 文本 | `verdict/` 中出现 `llm_response` 字段 |
 | P2 | **Boundaries as Contracts** | 模块边界由类型与接口定义，不靠口头约定 | 跨模块直接 import 内部实现 |
-| P3 | **Locality of Change** | 单一能力升级只允许改动一个目录 | "加个字段"导致 5 个模块同时改 |
+| P3 | **Locality of Change** | 单一能力升级只允许改动一个目录 | “加个字段”导致 5 个模块同时改 |
 | P4 | **Zero Trust in Execution** | 不可信代码只在沙箱执行；沙箱默认无网络、只读 rootfs、资源硬上限 | 在 worker 进程里 `exec()` 用户输入 |
 | P5 | **Observability by Default** | 每个跨模块调用有 trace span，判定有结构化 log | 用 `print` 代替 logger |
 
@@ -127,7 +127,7 @@ sequenceDiagram
     O-->>U: SSE 推送漏斗事件（每个阶段）
 ```
 
-**关键设计点**：`Verdict.signals` 必须可追溯到 `ExecutionEvidence` 的具体字段；不允许出现"LLM 认为"作为信号来源。这是 P1 的落地检查点。
+**关键设计点**：`Verdict.signals` 必须可追溯到 `ExecutionEvidence` 的具体字段；不允许出现“LLM 认为”作为信号来源。这是 P1 的落地检查点。
 
 ---
 
@@ -147,7 +147,7 @@ sequenceDiagram
 | 新增 API 端点（批量提交 / 定时扫描） | `backend/app/api/v1/` | Worker 全部 |
 | 前端大屏改版 | `frontend/` | 后端完全不动 |
 
-如果某次改动无法只落在"改哪个位置"一列，说明这次改动**跨越了架构边界**，需要先写 ADR（`docs/adr/`），不能直接提交代码。
+如果某次改动无法只落在“改哪个位置”一列，说明这次改动**跨越了架构边界**，需要先写 ADR（[docs/adr/](docs/adr/)），不能直接提交代码。
 
 ---
 
@@ -166,7 +166,7 @@ sequenceDiagram
 | 安全扫描 | pip-audit · bandit · gitleaks | CI 中跑，Critical 阻断 merge |
 | 部署 | docker compose（MVP）→ K8s（多机后） | 不过早抽象 |
 
-**效率相关的关键配置**（写在 `backend/core/config.py`，不硬编码）：
+**效率相关的关键配置**（写在 `backend/app/core/config.py`，不硬编码）：
 
 - Celery `acks_late=True` + `task_reject_on_worker_lost=True`：Worker 崩溃任务自动重入队，长 PoC 不丢。
 - Celery `task_routes`：`orchestrator.*` / `llm_engine.*` / `sandbox.*` 分队列，LLM 长任务不堵沙箱短任务。
@@ -193,7 +193,7 @@ sequenceDiagram
 
 ## Quick Start
 
-> v0.1-dev 阶段，以下命令将在 v0.1 发布时全部可用。当前可参考 [ARCHITECTURE.md](ARCHITECTURE.md) 了解契约。
+> v0.1-dev 阶段，以下命令将在 v0.1 发布时全部可用。当前可参考 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 了解契约。
 
 前置：Docker 24+、Python 3.12+、Redis 7（或直接用 compose 拉起）。
 
@@ -227,29 +227,31 @@ argus watch  <task_id>        # SSE 漏斗事件流
 ```text
 argus/
 ├── backend/
-│   ├── app/                    # L2 · API 层（M1）
+│   ├── app/                    # L2 · API 层
 │   └── worker/                 # L3 · Worker 层
-│       ├── orchestrator/       # M2 · 流程控制（唯一知道完整流水线）
-│       ├── llm_engine/         # M3 · providers / prompts
-│       ├── sandbox/            # M4 · manager / runtime_spec / backend
-│       ├── verdict/            # M5 · signals / combiner
-│       └── reporter/           # M6 · markdown / json
+│       ├── orchestrator/       # 流程控制（唯一知道完整流水线）
+│       ├── llm_engine/         # providers / prompts
+│       ├── sandbox/            # manager / runtime_spec / backend
+│       ├── verdict/            # signals / combiner
+│       └── reporter/           # markdown / json
 ├── frontend/                   # L1 · Web Console
 ├── docs/
 │   ├── ARCHITECTURE.md         # 模块契约（可检查的约束）
 │   ├── THREAT_MODEL.md         # 威胁模型
 │   ├── UPGRADE_PATHS.md        # 升级路径速查（本文表格的详细版）
-│   └── adr/                    # 架构决策记录
+│   └── adr/                    # 架构决策记录（0001–0008）
 ├── examples/                   # 演示靶场 + 样例任务
-├── scripts/
-├── .github/
-│   ├── workflows/              # CI：lint / test / security scan
-│   └── ISSUE_TEMPLATE/
+├── prompts/                    # 版本化 prompt
+├── scripts/                    # bootstrap / dev
+├── tests/                      # architecture / backend
+├── .ci/                        # 架构静态检查
+├── .github/                    # CI / Issue 模板 / PR 模板
 ├── AGENTS.md                   # AI coding agent 的唯一真源
 ├── CONTRIBUTING.md
 ├── SECURITY.md
 ├── Makefile
 ├── docker-compose.yml
+├── pyproject.toml
 └── .env.example
 ```
 
@@ -259,7 +261,7 @@ argus/
 
 | 文档 | 内容 | 读者 |
 |---|---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 模块契约、数据契约、三条架构纪律 | 架构师 / 贡献者 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块契约、数据契约、三条架构纪律、CI 规则 | 架构师 / 贡献者 |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | 威胁模型与沙箱边界 | 安全工程师 |
 | [docs/UPGRADE_PATHS.md](docs/UPGRADE_PATHS.md) | 升级路径速查（详细版） | 所有贡献者 |
 | [docs/adr/](docs/adr/) | 架构决策记录 | 架构师 |
