@@ -1,0 +1,15 @@
+# .github/ISSUE_TEMPLATE/config.yml
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞报告
+    url: https://github.com/<owner>/argus/security/advisories/new
+    about: 不要用公开 issue 报告安全漏洞。请走 GitHub Security Advisories。
+  - name: 架构讨论
+    url: https://github.com/<owner>/argus/discussions
+    about: 架构层面的开放讨论、ADR 提案预告、设计问题。
+  - name: 使用问题
+    url: https://github.com/<owner>/argus/discussions/categories/q-a
+    about: "怎么用"类问题请走 Discussions Q&A，不要开 issue。
+  - name: 文档
+    url: https://github.com/<owner>/argus#文档
+    about: README、ARCHITECTURE、AGENTS、CONTRIBUTING、SECURITY。
